@@ -30,7 +30,8 @@ class TokenizationModelTest extends TestCase
             email: 'portador@example.com',
             storageCard: 0,
             cardholderName: 'John Snow',
-            securityCode: '123'
+            securityCode: '123',
+            embeddedZeroDollar: true
         );
 
         $data = $request->toArray();
@@ -42,6 +43,7 @@ class TokenizationModelTest extends TestCase
         $this->assertSame(0, $data['storageCard']);
         $this->assertSame('John Snow', $data['cardholderName']);
         $this->assertSame('123', $data['securityCode']);
+        $this->assertTrue($data['embeddedZeroDollar']);
     }
 
     public function testTokenizationRequestToArrayWithoutOptionalFields(): void
@@ -58,6 +60,7 @@ class TokenizationModelTest extends TestCase
 
         $this->assertArrayNotHasKey('cardholderName', $data);
         $this->assertArrayNotHasKey('securityCode', $data);
+        $this->assertTrue($data['embeddedZeroDollar']);
         $this->assertSame(2, $data['storageCard']);
     }
 
@@ -70,7 +73,8 @@ class TokenizationModelTest extends TestCase
             email: 'test@example.com',
             storageCard: 1,
             cardholderName: 'Jane Doe',
-            securityCode: '999'
+            securityCode: '999',
+            embeddedZeroDollar: false
         );
 
         $this->assertSame('5448280000000007', $request->getCardNumber());
@@ -80,6 +84,7 @@ class TokenizationModelTest extends TestCase
         $this->assertSame(1, $request->getStorageCard());
         $this->assertSame('Jane Doe', $request->getCardholderName());
         $this->assertSame('999', $request->getSecurityCode());
+        $this->assertFalse($request->getEmbeddedZeroDollar());
     }
 
     // -------------------------------------------------------------------------
