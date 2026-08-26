@@ -71,6 +71,7 @@ class TransactionDetailsTest extends TestCase
         $this->assertSame('123456789', $safe['tid']);
         $this->assertSame('00', $safe['returnCode']);
         $this->assertSame('Success.', $safe['returnMessage']);
+        $this->assertSame('Sucesso', $safe['message_pt']);
         $this->assertSame('Mastercard', $safe['brand']['name']);
         $this->assertSame('544828', $safe['cardBin']);
         $this->assertSame('0007', $safe['last4']);
@@ -111,6 +112,7 @@ class TransactionDetailsTest extends TestCase
         $this->assertArrayHasKey('response', $data);
         $this->assertSame('00', $data['returnCode']);
         $this->assertSame('Success.', $data['returnMessage']);
+        $this->assertSame('Sucesso', $data['message_pt']);
         $this->assertSame('Mastercard', $data['brand']['name']);
         $this->assertSame('544828******0007', $data['request']['cardNumber']);
     }
@@ -170,7 +172,9 @@ class TransactionDetailsTest extends TestCase
 
         $this->assertSame('51', $data['returnCode']);
         $this->assertSame('Insufficient funds', $data['returnMessage']);
+        $this->assertSame('Saldo insuficiente', $data['message_pt']);
         $this->assertSame('Visa', $data['brand']['name']);
+        $this->assertSame('Saldo insuficiente', $data['brand']['message_pt']);
         $this->assertSame('pedido123', $data['request']['reference']);
     }
 

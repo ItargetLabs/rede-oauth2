@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace RedeOAuth\Tokenization;
 
+use RedeOAuth\ReturnMessageTranslator;
+
 /**
  * Resposta do gerenciamento de token (PUT /token-service/v1/tokenization/{tokenizationId}).
  *
@@ -58,6 +60,15 @@ class TokenManagementResponse
         return $this->returnCode === '00';
     }
 
+    public function getMessagePt(): ?string
+    {
+        return ReturnMessageTranslator::translate(
+            $this->returnCode,
+            $this->returnMessage,
+            ReturnMessageTranslator::CONTEXT_TOKENIZATION
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -66,11 +77,9 @@ class TokenManagementResponse
         return array_filter([
             'returnCode' => $this->returnCode,
             'returnMessage' => $this->returnMessage,
+            'message_pt' => $this->getMessagePt(),
             'tokenizationId' => $this->tokenizationId,
-            'brand' => [
-                'name' => $this->brandName,
-                'message' => $this->brandMessage,
-            ],
+            'brand' => ReturnMessageTranslator::toBrandFields($this->brandName, $this->brandMessage),
         ], static fn (mixed $value): bool => $value !== null);
     }
 }

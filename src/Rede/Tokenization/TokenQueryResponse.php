@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RedeOAuth\Tokenization;
 
 use RedeOAuth\SensitiveDataSanitizer;
+use RedeOAuth\ReturnMessageTranslator;
 
 /**
  * Resposta da consulta de status de tokenização (GET /token-service/v1/tokenization/{tokenizationId}).
@@ -114,6 +115,15 @@ class TokenQueryResponse
         return $this->returnCode === '00';
     }
 
+    public function getMessagePt(): ?string
+    {
+        return ReturnMessageTranslator::translate(
+            $this->returnCode,
+            $this->returnMessage,
+            ReturnMessageTranslator::CONTEXT_TOKENIZATION
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -122,15 +132,13 @@ class TokenQueryResponse
         return array_filter([
             'returnCode' => $this->returnCode,
             'returnMessage' => $this->returnMessage,
+            'message_pt' => $this->getMessagePt(),
             'tokenizationId' => $this->tokenizationId,
             'tokenizationStatus' => $this->tokenizationStatus,
             'affiliation' => $this->affiliation,
             'lastModifiedDate' => $this->lastModifiedDate,
             'last4' => $this->last4,
-            'brand' => [
-                'name' => $this->brandName,
-                'message' => $this->brandMessage,
-            ],
+            'brand' => ReturnMessageTranslator::toBrandFields($this->brandName, $this->brandMessage),
             'token' => [
                 'code' => $this->tokenCode !== null
                     ? SensitiveDataSanitizer::maskCardNumber($this->tokenCode)

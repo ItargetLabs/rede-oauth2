@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace RedeOAuth\Tokenization;
 
+use RedeOAuth\ReturnMessageTranslator;
+
 /**
  * Resposta da requisição de criptograma (POST /token-service/v1/cryptogram/{tokenizationId}).
  *
@@ -74,6 +76,15 @@ class CryptogramResponse
         return $this->returnCode === '00';
     }
 
+    public function getMessagePt(): ?string
+    {
+        return ReturnMessageTranslator::translate(
+            $this->returnCode,
+            $this->returnMessage,
+            ReturnMessageTranslator::CONTEXT_TOKENIZATION
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -82,6 +93,7 @@ class CryptogramResponse
         return array_filter([
             'returnCode' => $this->returnCode,
             'returnMessage' => $this->returnMessage,
+            'message_pt' => $this->getMessagePt(),
             'tokenizationId' => $this->tokenizationId,
             'eci' => $this->eci,
             'expirationDate' => $this->expirationDate,

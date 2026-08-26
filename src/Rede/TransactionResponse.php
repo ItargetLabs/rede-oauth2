@@ -163,6 +163,11 @@ class TransactionResponse
         return $this->brandMessage;
     }
 
+    public function getMessagePt(): ?string
+    {
+        return ReturnMessageTranslator::translate($this->returnCode, $this->returnMessage);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -184,15 +189,13 @@ class TransactionResponse
             'amount' => $this->amount,
             'returnCode' => $this->returnCode,
             'returnMessage' => $this->returnMessage,
+            'message_pt' => $this->getMessagePt(),
             'dateTime' => $this->dateTime,
             'installments' => $this->installments,
             'cardBin' => $this->cardBin,
             'last4' => $this->last4,
             'refundId' => $this->refundId,
-            'brand' => [
-                'name' => $this->getBrandName(),
-                'message' => $this->brandMessage,
-            ],
+            'brand' => ReturnMessageTranslator::toBrandFields($this->getBrandName(), $this->brandMessage),
         ];
 
         if ($this->authorization !== null) {

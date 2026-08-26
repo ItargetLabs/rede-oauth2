@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace RedeOAuth\Tokenization;
 
+use RedeOAuth\ReturnMessageTranslator;
+
 /**
  * Resposta da requisição de criação de tokenização (POST /token-service/v1/tokenization).
  */
@@ -43,6 +45,15 @@ class TokenizationResponse
         return $this->returnCode === '00';
     }
 
+    public function getMessagePt(): ?string
+    {
+        return ReturnMessageTranslator::translate(
+            $this->returnCode,
+            $this->returnMessage,
+            ReturnMessageTranslator::CONTEXT_TOKENIZATION
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -51,6 +62,7 @@ class TokenizationResponse
         return [
             'returnCode' => $this->returnCode,
             'returnMessage' => $this->returnMessage,
+            'message_pt' => $this->getMessagePt(),
             'tokenizationId' => $this->tokenizationId,
         ];
     }

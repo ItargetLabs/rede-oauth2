@@ -11,6 +11,7 @@ use RedeOAuth\Http\HttpException;
 use RedeOAuth\OAuth\ManagesAccessToken;
 use RedeOAuth\OAuth\OAuthClient;
 use RedeOAuth\OAuth\Token;
+use RedeOAuth\ReturnMessageTranslator;
 use RedeOAuth\Store;
 
 /**
@@ -85,9 +86,11 @@ class CardBrandTokenizationClient
             $data        = $this->decodeResponse($response);
 
             if ($response->getStatusCode() !== 200 && $response->getStatusCode() !== 201) {
-                throw new HttpException(
-                    ($data['returnCode'] ?? '') . ' - ' . ($data['returnMessage'] ?? 'Erro desconhecido'),
-                    $response->getStatusCode()
+                throw HttpException::fromApiResponse(
+                    $data,
+                    $response->getStatusCode(),
+                    '',
+                    ReturnMessageTranslator::CONTEXT_TOKENIZATION
                 );
             }
 
@@ -118,9 +121,11 @@ class CardBrandTokenizationClient
             $data        = $this->decodeResponse($response);
 
             if ($response->getStatusCode() !== 200) {
-                throw new HttpException(
-                    ($data['returnCode'] ?? '') . ' - ' . ($data['returnMessage'] ?? 'Erro desconhecido'),
-                    $response->getStatusCode()
+                throw HttpException::fromApiResponse(
+                    $data,
+                    $response->getStatusCode(),
+                    '',
+                    ReturnMessageTranslator::CONTEXT_TOKENIZATION
                 );
             }
 
@@ -155,9 +160,11 @@ class CardBrandTokenizationClient
             $data        = $this->decodeResponse($response);
 
             if ($response->getStatusCode() !== 200) {
-                throw new HttpException(
-                    ($data['returnCode'] ?? '') . ' - ' . ($data['returnMessage'] ?? 'Erro desconhecido'),
-                    $response->getStatusCode()
+                throw HttpException::fromApiResponse(
+                    $data,
+                    $response->getStatusCode(),
+                    '',
+                    ReturnMessageTranslator::CONTEXT_TOKENIZATION
                 );
             }
 
@@ -195,9 +202,11 @@ class CardBrandTokenizationClient
             $data        = $this->decodeResponse($response);
 
             if ($response->getStatusCode() !== 200) {
-                throw new HttpException(
-                    ($data['returnCode'] ?? '') . ' - ' . ($data['returnMessage'] ?? 'Erro desconhecido'),
-                    $response->getStatusCode()
+                throw HttpException::fromApiResponse(
+                    $data,
+                    $response->getStatusCode(),
+                    '',
+                    ReturnMessageTranslator::CONTEXT_TOKENIZATION
                 );
             }
 
@@ -217,7 +226,7 @@ class CardBrandTokenizationClient
      * @param string      $url           URL de callback (até 256 caracteres)
      * @param string|null $authType      Tipo de autenticação da URL: "Bearer" ou "Basic" (opcional)
      * @param string|null $authToken     Token de autenticação no formato "Bearer XXX" ou "Basic XXX" (opcional)
-     * @return array{returnCode: string, returnMessage: string}
+     * @return array<string, mixed>
      * @throws HttpException
      */
     public function setWebhookUrl(string $url, ?string $authType = null, ?string $authToken = null): array
@@ -246,7 +255,15 @@ class CardBrandTokenizationClient
             // O endpoint seturl pode retornar corpo vazio em caso de sucesso ou erro de autorização.
             if ($rawBody === '' || $rawBody === null) {
                 if ($status === 200 || $status === 201 || $status === 204) {
-                    return ['returnCode' => '00', 'returnMessage' => 'Success'];
+                    return [
+                        'returnCode' => '00',
+                        'returnMessage' => 'Success',
+                        'message_pt' => ReturnMessageTranslator::translate(
+                            '00',
+                            'Success',
+                            ReturnMessageTranslator::CONTEXT_TOKENIZATION
+                        ),
+                    ];
                 }
                 throw new HttpException(
                     'Webhook URL não registrada (HTTP ' . $status . '). ' .
@@ -257,7 +274,7 @@ class CardBrandTokenizationClient
 
             $data = json_decode($rawBody, true);
 
-            if (json_last_error() !== JSON_ERROR_NONE) {
+            if (json_last_error() !== JSON_ERROR_NONE || !is_array($data)) {
                 throw new HttpException(
                     'Resposta inválida do servidor de webhook: ' . json_last_error_msg(),
                     $status
@@ -265,9 +282,19 @@ class CardBrandTokenizationClient
             }
 
             if ($status !== 200 && $status !== 201) {
-                throw new HttpException(
-                    ($data['returnCode'] ?? '') . ' - ' . ($data['returnMessage'] ?? 'Erro desconhecido'),
-                    $status
+                throw HttpException::fromApiResponse(
+                    $data,
+                    $status,
+                    '',
+                    ReturnMessageTranslator::CONTEXT_TOKENIZATION
+                );
+            }
+
+            if (!isset($data['message_pt'])) {
+                $data['message_pt'] = ReturnMessageTranslator::translate(
+                    isset($data['returnCode']) ? (string) $data['returnCode'] : null,
+                    isset($data['returnMessage']) ? (string) $data['returnMessage'] : null,
+                    ReturnMessageTranslator::CONTEXT_TOKENIZATION
                 );
             }
 

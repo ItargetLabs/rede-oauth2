@@ -102,6 +102,7 @@ class TokenizationModelTest extends TestCase
         $this->assertTrue($response->isSuccess());
         $this->assertSame('00', $response->getReturnCode());
         $this->assertSame('Success', $response->getReturnMessage());
+        $this->assertSame('Sucesso', $response->getMessagePt());
         $this->assertSame('uuid-abc-123', $response->getTokenizationId());
     }
 
@@ -114,6 +115,7 @@ class TokenizationModelTest extends TestCase
 
         $this->assertFalse($response->isSuccess());
         $this->assertNull($response->getTokenizationId());
+        $this->assertSame('Cartão expirado', $response->getMessagePt());
     }
 
     // -------------------------------------------------------------------------
@@ -182,6 +184,11 @@ class TokenizationModelTest extends TestCase
         $this->assertSame('Failed', $response->getTokenizationStatus());
         $this->assertSame('Visa', $response->getBrandName());
         $this->assertNotNull($response->getBrandMessage());
+        $this->assertSame('Falha', $response->getMessagePt());
+        $this->assertSame(
+            'Cartão não elegível para tokenização no momento',
+            $response->toSafeArray()['brand']['message_pt']
+        );
     }
 
     // -------------------------------------------------------------------------

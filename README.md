@@ -228,7 +228,7 @@ O fluxo normal de pagamento **não é alterado**: a API continua recebendo `toAr
 |-------|------------|------------|
 | Request sanitizado | Sim | Valor, referência, parcelas, tipo, 3DS |
 | Response sanitizado | Sim | TID, NSU, status, autorização |
-| `returnCode` / `returnMessage` | Sim | Código e mensagem da Rede |
+| `returnCode` / `returnMessage` / `message_pt` | Sim | Código, mensagem original da Rede e tradução em português |
 | Bandeira do cartão | Sim | Nome e mensagem da bandeira |
 | BIN + últimos 4 dígitos | Sim | Sem número completo |
 | Autenticação 3DS | Sim | Device, URLs, redirect (parâmetros sensíveis ocultos) |
@@ -267,6 +267,7 @@ try {
     printf("TID: %s\n", $auditoria['response']['tid']);
     printf("Código: %s\n", $auditoria['returnCode']);
     printf("Mensagem: %s\n", $auditoria['returnMessage']);
+    printf("Mensagem PT: %s\n", $auditoria['message_pt']);
     printf("Bandeira: %s\n", $auditoria['brand']['name']);
 
 } catch (HttpException $e) {
@@ -287,8 +288,9 @@ $details->getRequest();         // request sanitizado
 $details->getResponse();        // response sanitizado
 $details->getAuthentication();  // dados 3DS (request + response), ou null
 $details->getReturnCode();      // ex: "00", "51", "220"
-$details->getReturnMessage();   // mensagem da Rede
-$details->getBrand();           // ['name' => 'Mastercard', 'message' => null]
+$details->getReturnMessage();   // mensagem da Rede (em inglês)
+$details->getMessagePt();       // tradução em português
+$details->getBrand();           // ['name' => 'Mastercard', 'message' => null, 'message_pt' => null]
 ```
 
 ### Autenticação 3DS
@@ -337,7 +339,7 @@ $safeCryptogram    = $cryptogramResponse->toSafeArray();
 
 ### Erros estruturados (`HttpException`)
 
-A partir da v3.2.0, `HttpException` expõe os campos da API separadamente:
+A partir da v3.2.0, `HttpException` expõe os campos da API separadamente. Na **v3.5.0**, as respostas passam a incluir `message_pt` com a tradução em português dos códigos da e.Rede (transação, tokenização e criptograma):
 
 ```php
 <?php
@@ -345,10 +347,12 @@ use RedeOAuth\Http\HttpException;
 
 try {
     $response = (new ERede($store))->create($transaction);
+    $response->getMessagePt(); // ex: "Sucesso"
 } catch (HttpException $e) {
-    $e->getReturnCode();    // ex: "51"
-    $e->getReturnMessage(); // ex: "Insufficient funds"
-    $e->getResponseBody();  // array com o JSON completo da API
+    $e->getReturnCode();    // ex: "111"
+    $e->getReturnMessage(); // ex: "Unauthorized. Insufficient funds."
+    $e->getMessagePt();     // ex: "Não autorizado. Saldo insuficiente"
+    $e->getResponseBody();  // array com o JSON completo da API (inclui message_pt)
     $e->getCode();          // HTTP status (ex: 400)
 }
 ```

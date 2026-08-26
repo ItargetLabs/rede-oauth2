@@ -65,6 +65,7 @@ class Authorization
             'status' => $this->status,
             'returnCode' => $this->returnCode,
             'returnMessage' => $this->returnMessage,
+            'message_pt' => ReturnMessageTranslator::translate($this->returnCode, $this->returnMessage),
             'tid' => $this->tid,
             'nsu' => $this->nsu,
             'authorizationCode' => $this->authorizationCode,
