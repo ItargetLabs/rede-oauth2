@@ -23,6 +23,8 @@ class TransactionResponse
     private ?string $last4 = null;
     private ?string $brandName = null;
     private ?string $brandMessage = null;
+    private ?string $brandReturnCode = null;
+    private ?string $brandReturnMessage = null;
 
     /** @var array<string, mixed> */
     private array $rawData;
@@ -71,8 +73,33 @@ class TransactionResponse
             $this->threeDSecure = new ThreeDSecureResponse($data['threeDSecure']);
         }
 
-        $this->brandName = $data['brand']['name'] ?? $data['brandName'] ?? null;
-        $this->brandMessage = $data['brand']['message'] ?? $data['brandMessage'] ?? null;
+        $brandData = $this->extractBrandData($data);
+        $this->brandName = $brandData['name'] ?? $data['brandName'] ?? null;
+        $this->brandReturnCode = isset($brandData['returnCode']) ? (string) $brandData['returnCode'] : null;
+        $this->brandReturnMessage = isset($brandData['returnMessage']) ? (string) $brandData['returnMessage'] : null;
+        $this->brandMessage = $brandData['message'] ?? $this->brandReturnMessage ?? $data['brandMessage'] ?? null;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function extractBrandData(array $data): array
+    {
+        if (isset($data['brand']) && is_array($data['brand'])) {
+            return $data['brand'];
+        }
+
+        if (
+            isset($data['authorization'])
+            && is_array($data['authorization'])
+            && isset($data['authorization']['brand'])
+            && is_array($data['authorization']['brand'])
+        ) {
+            return $data['authorization']['brand'];
+        }
+
+        return [];
     }
 
     /**
@@ -163,9 +190,25 @@ class TransactionResponse
         return $this->brandMessage;
     }
 
+    public function getBrandReturnCode(): ?string
+    {
+        return $this->brandReturnCode;
+    }
+
+    public function getBrandReturnMessage(): ?string
+    {
+        return $this->brandReturnMessage;
+    }
+
     public function getMessagePt(): ?string
     {
-        return ReturnMessageTranslator::translate($this->returnCode, $this->returnMessage);
+        return ReturnMessageTranslator::translate(
+            $this->returnCode,
+            $this->returnMessage,
+            ReturnMessageTranslator::CONTEXT_TRANSACTION,
+            $this->brandReturnMessage ?? $this->brandMessage,
+            $this->brandReturnCode
+        );
     }
 
     /**
@@ -195,7 +238,12 @@ class TransactionResponse
             'cardBin' => $this->cardBin,
             'last4' => $this->last4,
             'refundId' => $this->refundId,
-            'brand' => ReturnMessageTranslator::toBrandFields($this->getBrandName(), $this->brandMessage),
+            'brand' => ReturnMessageTranslator::toBrandFields(
+                $this->getBrandName(),
+                $this->brandMessage,
+                $this->brandReturnCode,
+                $this->brandReturnMessage
+            ),
         ];
 
         if ($this->authorization !== null) {

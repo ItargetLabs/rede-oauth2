@@ -178,6 +178,36 @@ class TransactionDetailsTest extends TestCase
         $this->assertSame('pedido123', $data['request']['reference']);
     }
 
+    public function testTransactionDetailsPrefersBrandReturnMessage(): void
+    {
+        $response = new TransactionResponse([
+            'tid' => 'TID-BRAND',
+            'returnCode' => '124',
+            'returnMessage' => 'Unauthorized. Contact Rede',
+            'cardBin' => '411111',
+            'last4' => '1111',
+            'brand' => [
+                'name' => 'Visa',
+                'returnCode' => '51',
+                'returnMessage' => 'Refused',
+            ],
+        ]);
+
+        $details = TransactionDetails::fromTransaction(
+            (new Transaction(10.00, 'pedidoBrand'))
+                ->creditCard('4111111111111111', '123', '12', '2028', 'Jane Doe'),
+            $response
+        );
+        $data = $details->toArray();
+
+        $this->assertSame('124', $data['returnCode']);
+        $this->assertSame('Unauthorized. Contact Rede', $data['returnMessage']);
+        $this->assertSame('Não autorizada', $data['message_pt']);
+        $this->assertSame('Visa', $data['brand']['name']);
+        $this->assertSame('51', $data['brand']['returnCode']);
+        $this->assertSame('Não autorizada', $data['brand']['message_pt']);
+    }
+
     public function testSensitiveDataSanitizerMasksEmail(): void
     {
         $sanitized = SensitiveDataSanitizer::sanitize([

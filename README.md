@@ -13,6 +13,7 @@ SDK de integração com a eRede utilizando autenticação OAuth 2.0 (client cred
 - Consulta por TID e por referência
 - Parcelamento
 - Logging e auditoria segura de transações (`TransactionDetails`, `toSafeArray()`)
+- Retornos abertos da bandeira (ABECS): header `Transaction-Response: brand-return-opened` e `message_pt` com prioridade para a mensagem da bandeira
 
 **Tokenização de Bandeira (`CardBrandTokenizationClient`)**
 - Criação de requisição de tokenização (`POST /token-service/oauth/v2/tokenization`)
@@ -228,8 +229,8 @@ O fluxo normal de pagamento **não é alterado**: a API continua recebendo `toAr
 |-------|------------|------------|
 | Request sanitizado | Sim | Valor, referência, parcelas, tipo, 3DS |
 | Response sanitizado | Sim | TID, NSU, status, autorização |
-| `returnCode` / `returnMessage` / `message_pt` | Sim | Código, mensagem original da Rede e tradução em português |
-| Bandeira do cartão | Sim | Nome e mensagem da bandeira |
+| `returnCode` / `returnMessage` / `message_pt` | Sim | Código e mensagem originais da Rede; `message_pt` prefere a mensagem da bandeira (ABECS) quando ela existe |
+| Bandeira do cartão | Sim | Nome, `returnCode`, `returnMessage` e `message_pt` da bandeira |
 | BIN + últimos 4 dígitos | Sim | Sem número completo |
 | Autenticação 3DS | Sim | Device, URLs, redirect (parâmetros sensíveis ocultos) |
 | Tokenização | Sim | Via `toSafeArray()` nos DTOs de tokenização |
@@ -289,8 +290,8 @@ $details->getResponse();        // response sanitizado
 $details->getAuthentication();  // dados 3DS (request + response), ou null
 $details->getReturnCode();      // ex: "00", "51", "220"
 $details->getReturnMessage();   // mensagem da Rede (em inglês)
-$details->getMessagePt();       // tradução em português
-$details->getBrand();           // ['name' => 'Mastercard', 'message' => null, 'message_pt' => null]
+$details->getMessagePt();       // tradução em português (mensagem da bandeira, se houver)
+$details->getBrand();           // ['name' => 'Mastercard', 'message' => '...', 'returnCode' => '51', ...]
 ```
 
 ### Autenticação 3DS
@@ -327,9 +328,11 @@ $safeRequest  = $transaction->toSafeArray();
 $safeResponse = $response->toSafeArray();
 
 // Getters adicionais na response
-$response->getBrandName();    // bandeira (API ou detecção por BIN)
-$response->getBrandMessage();  // mensagem da bandeira
-$response->getRawData();      // JSON bruto da API (uso interno)
+$response->getBrandName();           // bandeira (API ou detecção por BIN)
+$response->getBrandMessage();        // mensagem da bandeira (returnMessage ou message)
+$response->getBrandReturnCode();     // código ABECS da bandeira
+$response->getBrandReturnMessage();  // mensagem original da bandeira
+$response->getRawData();             // JSON bruto da API (uso interno)
 
 // Tokenização
 $safeTokenRequest  = $tokenizationRequest->toSafeArray();
@@ -339,7 +342,7 @@ $safeCryptogram    = $cryptogramResponse->toSafeArray();
 
 ### Erros estruturados (`HttpException`)
 
-A partir da v3.2.0, `HttpException` expõe os campos da API separadamente. Na **v3.5.0**, as respostas passam a incluir `message_pt` com a tradução em português dos códigos da e.Rede (transação, tokenização e criptograma):
+A partir da v3.2.0, `HttpException` expõe os campos da API separadamente. Na **v3.5.0**, as respostas passam a incluir `message_pt` com a tradução em português dos códigos da e.Rede (transação, tokenização e criptograma). Na **v3.6.0**, as transações enviam o header `Transaction-Response: brand-return-opened` e `message_pt` passa a preferir a mensagem da bandeira (ABECS) quando ela existe ([documentação](https://developer.userede.com.br/e-rede#documentacao-retornos-retornos-bandeiras)). Sem mensagem da bandeira, permanece a tradução do encapsulado e-Rede. `getReturnCode()` e `getReturnMessage()` continuam sendo os campos da Rede.
 
 ```php
 <?php

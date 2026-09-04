@@ -68,12 +68,15 @@ class TransactionDetails
         }
 
         if (!isset($response['message_pt'])) {
+            [$brandMessage, $brandReturnCode] = ReturnMessageTranslator::extractBrandFromResponse($response);
             $response['message_pt'] = ReturnMessageTranslator::translate(
                 isset($response['returnCode']) ? (string) $response['returnCode'] : $exception->getReturnCode(),
                 isset($response['returnMessage'])
                     ? (string) $response['returnMessage']
                     : $exception->getReturnMessage(),
-                $exception->getContext()
+                $exception->getContext(),
+                $brandMessage,
+                $brandReturnCode
             );
         }
 
@@ -160,11 +163,19 @@ class TransactionDetails
             return $this->response['message_pt'];
         }
 
-        return ReturnMessageTranslator::translate($this->getReturnCode(), $this->getReturnMessage());
+        [$brandMessage, $brandReturnCode] = ReturnMessageTranslator::extractBrandFromResponse($this->response);
+
+        return ReturnMessageTranslator::translate(
+            $this->getReturnCode(),
+            $this->getReturnMessage(),
+            ReturnMessageTranslator::CONTEXT_TRANSACTION,
+            $brandMessage,
+            $brandReturnCode
+        );
     }
 
     /**
-     * @return array{name: ?string, message: ?string, message_pt: ?string}
+     * @return array{name: ?string, message: ?string, returnCode: ?string, returnMessage: ?string, message_pt: ?string}
      */
     public function getBrand(): array
     {
@@ -174,7 +185,9 @@ class TransactionDetails
         $requestBrand = is_array($this->request['brand'] ?? null) ? $this->request['brand'] : [];
 
         $name = $responseBrand['name'] ?? $requestBrand['name'] ?? null;
-        $message = $responseBrand['message'] ?? $requestBrand['message'] ?? null;
+        $returnMessage = $responseBrand['returnMessage'] ?? $requestBrand['returnMessage'] ?? null;
+        $returnCode = $responseBrand['returnCode'] ?? $requestBrand['returnCode'] ?? null;
+        $message = $responseBrand['message'] ?? $requestBrand['message'] ?? $returnMessage ?? null;
 
         if ($name === null) {
             $bin = (is_array($this->response) ? ($this->response['cardBin'] ?? null) : null)
@@ -183,16 +196,22 @@ class TransactionDetails
             $name = is_string($bin) ? SensitiveDataSanitizer::detectBrand($bin) : null;
         }
 
-        $messagePt = $responseBrand['message_pt'] ?? $requestBrand['message_pt'] ?? null;
-        if (!is_string($messagePt) || $messagePt === '') {
-            $messagePt = ReturnMessageTranslator::translateBrandMessage(is_string($message) ? $message : null);
+        $brand = ReturnMessageTranslator::toBrandFields(
+            is_string($name) ? $name : null,
+            is_string($message) ? $message : null,
+            is_string($returnCode) ? $returnCode : null,
+            is_string($returnMessage) ? $returnMessage : null
+        );
+
+        if (
+            isset($responseBrand['message_pt'])
+            && is_string($responseBrand['message_pt'])
+            && $responseBrand['message_pt'] !== ''
+        ) {
+            $brand['message_pt'] = $responseBrand['message_pt'];
         }
 
-        return [
-            'name' => is_string($name) ? $name : null,
-            'message' => is_string($message) ? $message : null,
-            'message_pt' => $messagePt,
-        ];
+        return $brand;
     }
 
     /**

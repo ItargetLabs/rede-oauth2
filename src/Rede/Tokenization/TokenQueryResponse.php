@@ -120,7 +120,8 @@ class TokenQueryResponse
         return ReturnMessageTranslator::translate(
             $this->returnCode,
             $this->returnMessage,
-            ReturnMessageTranslator::CONTEXT_TOKENIZATION
+            ReturnMessageTranslator::CONTEXT_TOKENIZATION,
+            $this->brandMessage
         );
     }
 

@@ -291,10 +291,13 @@ class CardBrandTokenizationClient
             }
 
             if (!isset($data['message_pt'])) {
+                [$brandMessage, $brandReturnCode] = ReturnMessageTranslator::extractBrandFromResponse($data);
                 $data['message_pt'] = ReturnMessageTranslator::translate(
                     isset($data['returnCode']) ? (string) $data['returnCode'] : null,
                     isset($data['returnMessage']) ? (string) $data['returnMessage'] : null,
-                    ReturnMessageTranslator::CONTEXT_TOKENIZATION
+                    ReturnMessageTranslator::CONTEXT_TOKENIZATION,
+                    $brandMessage,
+                    $brandReturnCode
                 );
             }
 

@@ -20,14 +20,21 @@ class ReturnMessageTranslator
     public const CONTEXT_TOKENIZATION = 'tokenization';
 
     /**
-     * Traduz a mensagem da API. Prefere o texto em inglês (mais preciso quando
-     * o mesmo código existe em transação e tokenização) e, na ausência, o código.
+     * Traduz a mensagem da API. Prefere a mensagem da bandeira (ABECS) quando
+     * presente; senão o texto em inglês da e-Rede e, na ausência, o código.
      */
     public static function translate(
         ?string $returnCode,
         ?string $returnMessage = null,
-        string $context = self::CONTEXT_TRANSACTION
+        string $context = self::CONTEXT_TRANSACTION,
+        ?string $brandMessage = null,
+        ?string $brandReturnCode = null,
     ): ?string {
+        $fromBrand = self::translateBrand($brandMessage, $brandReturnCode);
+        if ($fromBrand !== null) {
+            return $fromBrand;
+        }
+
         if (self::isBlank($returnCode) && self::isBlank($returnMessage)) {
             return null;
         }
@@ -51,6 +58,19 @@ class ReturnMessageTranslator
         }
 
         return 'Erro desconhecido';
+    }
+
+    /**
+     * Traduz o retorno da bandeira (mensagem ABECS ou código ISO 8583).
+     */
+    public static function translateBrand(?string $message, ?string $returnCode = null): ?string
+    {
+        $fromMessage = self::translateBrandMessage($message);
+        if ($fromMessage !== null) {
+            return $fromMessage;
+        }
+
+        return self::lookupBrandByCode($returnCode);
     }
 
     public static function translateBrandMessage(?string $message): ?string
@@ -78,29 +98,82 @@ class ReturnMessageTranslator
     }
 
     /**
+     * Extrai mensagem e código da bandeira de um JSON de resposta (topo ou authorization.brand).
+     *
+     * @param array<string, mixed>|null $data
+     * @return array{0: ?string, 1: ?string} [brandMessage, brandReturnCode]
+     */
+    public static function extractBrandFromResponse(?array $data): array
+    {
+        if ($data === null) {
+            return [null, null];
+        }
+
+        $brand = null;
+        if (isset($data['brand']) && is_array($data['brand'])) {
+            $brand = $data['brand'];
+        } elseif (
+            isset($data['authorization'])
+            && is_array($data['authorization'])
+            && isset($data['authorization']['brand'])
+            && is_array($data['authorization']['brand'])
+        ) {
+            $brand = $data['authorization']['brand'];
+        }
+
+        if ($brand === null) {
+            return [null, null];
+        }
+
+        $message = $brand['returnMessage'] ?? $brand['message'] ?? null;
+        $code = isset($brand['returnCode']) ? (string) $brand['returnCode'] : null;
+
+        return [
+            is_string($message) && !self::isBlank($message) ? $message : null,
+            $code !== null && !self::isBlank($code) ? $code : null,
+        ];
+    }
+
+    /**
      * @return array{returnCode: ?string, returnMessage: ?string, message_pt: ?string}
      */
     public static function toReturnFields(
         ?string $returnCode,
         ?string $returnMessage,
-        string $context = self::CONTEXT_TRANSACTION
+        string $context = self::CONTEXT_TRANSACTION,
+        ?string $brandMessage = null,
+        ?string $brandReturnCode = null,
     ): array {
         return [
             'returnCode' => $returnCode,
             'returnMessage' => $returnMessage,
-            'message_pt' => self::translate($returnCode, $returnMessage, $context),
+            'message_pt' => self::translate(
+                $returnCode,
+                $returnMessage,
+                $context,
+                $brandMessage,
+                $brandReturnCode
+            ),
         ];
     }
 
     /**
-     * @return array{name: ?string, message: ?string, message_pt: ?string}
+     * @return array{name: ?string, message: ?string, returnCode: ?string, returnMessage: ?string, message_pt: ?string}
      */
-    public static function toBrandFields(?string $name, ?string $message): array
-    {
+    public static function toBrandFields(
+        ?string $name,
+        ?string $message,
+        ?string $returnCode = null,
+        ?string $returnMessage = null,
+    ): array {
+        $text = !self::isBlank($returnMessage) ? $returnMessage : $message;
+
         return [
             'name' => $name,
-            'message' => $message,
-            'message_pt' => self::translateBrandMessage($message),
+            'message' => $text,
+            'returnCode' => $returnCode,
+            'returnMessage' => $returnMessage,
+            'message_pt' => self::translateBrand($text, $returnCode),
         ];
     }
 
@@ -148,6 +221,15 @@ class ReturnMessageTranslator
         }
 
         return null;
+    }
+
+    private static function lookupBrandByCode(?string $code): ?string
+    {
+        if (self::isBlank($code)) {
+            return null;
+        }
+
+        return self::lookupByCode(self::BRAND_BY_CODE, strtoupper(trim((string) $code)));
     }
 
     private static function normalizeMessage(string $message): string
@@ -318,6 +400,57 @@ class ReturnMessageTranslator
         'invalid parameter size' => 'Tamanho do parâmetro inválido',
         'invalid parameter format' => 'Formato do parâmetro inválido',
         'invalid parameter value' => 'Valor do parâmetro inválido',
+        'refused' => 'Não autorizada',
+        'invalid pin' => 'Senha inválida',
+        'transaction not permitted to cardholder. do not retry' => 'Transação não permitida para o cartão - não tente novamente',
+        'unauthorized transaction. do not try again' => 'Transação não permitida - não tente novamente',
+        'transaction not permitted to cardholder' => 'Não permitida para o cartão',
+        'format error. verify card data' => 'Verifique os dados do cartão',
+        'invalid card. do not retry' => 'Erro no cartão – não tente novamente',
+        'please, retry this transaction' => 'Refazer a transação',
+        'contact card issuer' => 'Contate a central do seu cartão',
+        'function not supported. do not retry' => 'Função não suportada - não tente novamente',
+        'transaction amount no permited. do not retry' => 'Valor da transação não permitido - não tente novamente',
+        'invalid pin. contact card issuer' => 'Senha inválida. Contate a central do seu cartão',
+        'transaction amount no permited. contact card issuer' => 'Valor excedido. Contate a central do seu cartão',
+        'exceeds withdrawal limit. contact card issuer' => 'Quantidade de saques excedida. Contate a central do seu cartão',
+        'format error. do not try again (invalid account)' => 'Conta inválida - não tente novamente',
+        'card not initialized' => 'Desbloqueie o cartão',
+        'error. retry transaction' => 'Falha de comunicação - tente mais tarde',
+        'format error. do not retry (authorization amount differs' => 'Valor diferente da pré autorização - não tente novamente',
+        'format error. do not retry (authorization amount differs)' => 'Valor diferente da pré autorização - não tente novamente',
+        'not supported. submit transaction as credit' => 'Utilize função crédito',
+        'not supported. submit transaction as debit' => 'Utilize função débito',
+        'not supported. submit transaction as voucher' => 'Utilize função voucher',
+        'contact card issuer. do not retry' => 'Contate a central do seu cartão - não tente novamente',
+        'invalid card number. do not retry' => 'Dados do cartão inválido - não tente novamente',
+        'withdrawal not permited. do no retry' => 'Saque não disponível - não tente novamente',
+        'withdrawal not permited. do not retry' => 'Saque não disponível - não tente novamente',
+        'recurring payment not permited. do not retry' => 'Suspensão de pagamento recorrente para serviço - não tente novamente',
+        'id validation failure' => 'Falha na verificação do id',
+        'use the chip' => 'Utilize o chip',
+        'unauthorized transaction' => 'Transação não autorizada',
+        'invalid account. do not try again' => 'Conta inválida - não tente novamente',
+        'invalid authorization lifecycle' => 'Ciclo de vida da autorização inválido',
+        'invalid pin. try again' => 'Senha inválida. Tente novamente',
+        'pin data required' => 'Senha requerida',
+        'no financial impact' => 'Sem impacto financeiro',
+        'fraud/security' => 'Fraude ou restrição de segurança identificada',
+        'unauthorized transaction, try again' => 'Transação não autorizada, tente novamente',
+        'invalid pin. do not retry' => 'Senha inválida - não tente novamente',
+        'function not supported. do not retry (domestic transaction only)' => 'Função não suportada. Não tente novamente',
+        'limit exceed' => 'Limite excedido',
+        'invalid account' => 'Conta inválida',
+        'declined by rede: issuer will never approve' => 'Recusado pela Rede: Emissor nunca aprovará',
+        'declined by rede: excessive reattempts' => 'Recusado pela Rede: Retentativas excessivas',
+        'declined by rede: attention – verify your data' => 'Recusado pela Rede: Atenção – verifique seus dados',
+        'declined by rede: attention - verify your data' => 'Recusado pela Rede: Atenção – verifique seus dados',
+        'declined by rede: subseller is not allowed to operate' => 'Recusado pela Rede: Subseller não é autorizado para operar',
+        'declined by rede: policy. merchant not allowed to operate' => 'Recusado pela Rede: Política. Estabelecimento não é autorizado para operar',
+        'declined by rede: high risk mcc not allowed to operate' => 'Recusado pela Rede: MCC de alto risco não é autorizado para operar',
+        'declined by rede: excessive transactions denied' => 'Recusado pela Rede: Excesso de transações negadas',
+        'declined by rede: credit risk' => 'A venda não foi aprovada nesta tentativa por critérios automáticos de risco de crédito',
+        'declined by rede: contact us' => 'Recusado pela Rede: Contate-nos',
     ];
 
     /**
@@ -707,6 +840,48 @@ class ReturnMessageTranslator
         'invalid_state: request cannot be executed due to the incorrect field value' => 'Requisição não pode ser executada devido a valor de campo incorreto',
         'card not allowed' => 'Cartão não permitido',
         'not enough balance' => 'Saldo insuficiente',
+        'please contact issuer' => 'Contate a central do seu cartão',
+        'refused' => 'Não autorizada',
+        'invalid pin' => 'Senha inválida',
+        'transaction not permitted to cardholder. do not retry' => 'Transação não permitida para o cartão - não tente novamente',
+        'unauthorized transaction. do not try again' => 'Transação não permitida - não tente novamente',
+        'transaction not permitted to cardholder' => 'Não permitida para o cartão',
+        'format error. verify card data' => 'Verifique os dados do cartão',
+        'invalid card. do not retry' => 'Erro no cartão – não tente novamente',
+        'please, retry this transaction' => 'Refazer a transação',
+        'contact card issuer' => 'Contate a central do seu cartão',
+        'function not supported. do not retry' => 'Função não suportada - não tente novamente',
+        'transaction amount no permited. do not retry' => 'Valor da transação não permitido - não tente novamente',
+        'invalid pin. contact card issuer' => 'Excedidas tentativas de senha. Contate a central do seu cartão',
+        'transaction amount no permited. contact card issuer' => 'Valor excedido. Contate a central do seu cartão',
+        'exceeds withdrawal limit. contact card issuer' => 'Quantidade de saques excedida. Contate a central do seu cartão',
+        'format error. do not try again (invalid account)' => 'Conta inválida - não tente novamente',
+        'card not initialized' => 'Desbloqueie o cartão',
+        'error. retry transaction' => 'Falha de comunicação - tente mais tarde',
+        'format error. do not retry (authorization amount differs' => 'Valor diferente da pré autorização - não tente novamente',
+        'format error. do not retry (authorization amount differs)' => 'Valor diferente da pré autorização - não tente novamente',
+        'not supported. submit transaction as credit' => 'Utilize função crédito',
+        'not supported. submit transaction as debit' => 'Utilize função débito',
+        'not supported. submit transaction as voucher' => 'Utilize função voucher',
+        'contact card issuer. do not retry' => 'Contate a central do seu cartão - não tente novamente',
+        'invalid card number. do not retry' => 'Dados do cartão inválido - não tente novamente',
+        'withdrawal not permited. do no retry' => 'Saque não disponível - não tente novamente',
+        'withdrawal not permited. do not retry' => 'Saque não disponível - não tente novamente',
+        'recurring payment not permited. do not retry' => 'Suspensão de pagamento recorrente para serviço - não tente novamente',
+        'id validation failure' => 'Falha na verificação do id',
+        'use the chip' => 'Utilize o chip',
+        'unauthorized transaction' => 'Transação não autorizada',
+        'invalid account. do not try again' => 'Conta inválida - não tente novamente',
+        'invalid authorization lifecycle' => 'Ciclo de vida da autorização inválido',
+        'invalid pin. try again' => 'Senha inválida. Tente novamente',
+        'pin data required' => 'Senha requerida',
+        'no financial impact' => 'Sem impacto financeiro',
+        'fraud/security' => 'Fraude ou restrição de segurança identificada',
+        'unauthorized transaction, try again' => 'Transação não autorizada, tente novamente',
+        'invalid pin. do not retry' => 'Senha inválida - não tente novamente',
+        'function not supported. do not retry (domestic transaction only)' => 'Função não suportada. Não tente novamente',
+        'limit exceed' => 'Limite excedido',
+        'invalid account' => 'Conta inválida',
     ];
 
     /**
@@ -731,5 +906,124 @@ class ReturnMessageTranslator
         'pan_ineligible' => 'PAN inelegível para tokenização',
         'issuer_declined' => 'O emissor recusou a tokenização',
         'invalid_state' => 'Estado inválido: a requisição não pode ser executada',
+    ];
+
+    /**
+     * Códigos ISO 8583 / ABECS da bandeira (brand.returnCode).
+     * Separado de TRANSACTION_BY_CODE porque os números colidem (ex.: e-Rede 51 ≠ bandeira 51).
+     *
+     * @var array<int|string, string>
+     */
+    private const BRAND_BY_CODE = [
+        '00' => 'Sucesso',
+        '1' => 'Contate a central do seu cartão',
+        '2' => 'Contate a central do seu cartão',
+        '3' => 'Transação não permitida - não tente novamente',
+        '4' => 'Refazer a transação',
+        '5' => 'Contate a central do seu cartão',
+        '6' => 'Lojista, contate o adquirente',
+        '7' => 'Transação não permitida para o cartão - não tente novamente',
+        '12' => 'Verifique os dados do cartão',
+        '13' => 'Valor da transação não permitido - não tente novamente',
+        '14' => 'Verifique os dados do cartão',
+        '15' => 'Dados do cartão inválido - não tente novamente',
+        '19' => 'Erro no cartão – não tente novamente',
+        '23' => 'Parcelamento inválido - não tente novamente',
+        '30' => 'Erro no cartão – não tente novamente',
+        '38' => 'Excedidas tentativas de senha. Contate a central do seu cartão',
+        '39' => 'Utilize função débito',
+        '41' => 'Transação não permitida - não tente novamente',
+        '43' => 'Transação não permitida - não tente novamente',
+        '46' => 'Transação não permitida para o cartão - não tente novamente',
+        '51' => 'Não autorizada',
+        '52' => 'Utilize função crédito',
+        '53' => 'Utilize função crédito',
+        '54' => 'Verifique os dados do cartão',
+        '55' => 'Senha inválida',
+        '56' => 'Verifique os dados do cartão',
+        '57' => 'Transação não permitida para o cartão - não tente novamente',
+        '58' => 'Transação não permitida - não tente novamente',
+        '59' => 'Contate a central do seu cartão',
+        '60' => 'Contate a central do seu cartão',
+        '61' => 'Valor excedido. Contate a central do seu cartão',
+        '62' => 'Contate a central do seu cartão',
+        '63' => 'Verifique os dados do cartão',
+        '64' => 'Valor da transação não permitido - não tente novamente',
+        '65' => 'Quantidade de saques excedida. Contate a central do seu cartão',
+        '66' => 'Transação não permitida - não tente novamente',
+        '70' => 'Entrar em contato com o emissor',
+        '72' => 'Conta não ativada',
+        '73' => 'Saque não disponível - não tente novamente',
+        '74' => 'Senha inválida - não tente novamente',
+        '75' => 'Excedidas tentativas de senha. Contate a central do seu cartão',
+        '76' => 'Conta destino inválida - não tente novamente',
+        '77' => 'Conta origem inválida - não tente novamente',
+        '78' => 'Desbloqueie o cartão',
+        '79' => 'Transação não autorizada',
+        '80' => 'Sem impacto financeiro',
+        '81' => 'Senha inválida - não tente novamente',
+        '82' => 'Erro no cartão – não tente novamente',
+        '83' => 'Senha inválida - não tente novamente',
+        '84' => 'Ciclo de vida da autorização inválido',
+        '85' => 'Contate a central do seu cartão',
+        '86' => 'Senha inválida',
+        '88' => 'Senha inválida - não tente novamente',
+        '89' => 'Senha inválida. Tente novamente',
+        '91' => 'Falha de comunicação - tente mais tarde',
+        '92' => 'Contate a central do seu cartão - não tente novamente',
+        '93' => 'Transação não permitida para o cartão - não tente novamente',
+        '94' => 'Contate a central do seu cartão - não tente novamente',
+        '96' => 'Falha de comunicação - tente mais tarde',
+        '100' => 'Contate a central do seu cartão',
+        '101' => 'Verifique os dados do cartão',
+        '106' => 'Excedidas tentativas de senha. Contate a central do seu cartão',
+        '107' => 'Contate a central do seu cartão',
+        '109' => 'Transação não permitida - não tente novamente',
+        '110' => 'Valor da transação não permitido - não tente novamente',
+        '111' => 'Conta inválida',
+        '115' => 'Verifique os dados do cartão',
+        '116' => 'Não autorizada',
+        '117' => 'Senha inválida',
+        '121' => 'Limite excedido',
+        '122' => 'Verifique os dados do cartão',
+        '130' => 'Transação não autorizada, tente novamente',
+        '180' => 'Senha inválida - não tente novamente',
+        '181' => 'Erro no cartão – não tente novamente',
+        '190' => 'Transação não permitida - não tente novamente',
+        '191' => 'Contate a central do seu cartão',
+        '200' => 'Transação não permitida - não tente novamente',
+        '900' => 'Contate a central do seu cartão',
+        '911' => 'Falha de comunicação - tente mais tarde',
+        '912' => 'Falha de comunicação - tente mais tarde',
+        '1A' => 'Transação não autorizada, tente novamente',
+        '5C' => 'Transação não autorizada, tente novamente',
+        '6P' => 'Falha na verificação do id',
+        '9G' => 'Transação não autorizada, tente novamente',
+        'AB' => 'Utilize função crédito',
+        'AC' => 'Utilize função débito',
+        'AV' => 'Utilize função voucher',
+        'B1' => 'Contate a central do seu cartão',
+        'B2' => 'Contate a central do seu cartão',
+        'FM' => 'Utilize o chip',
+        'N0' => 'Contate a central do seu cartão',
+        'N3' => 'Saque não disponível - não tente novamente',
+        'N4' => 'Valor excedido. Contate a central do seu cartão',
+        'N7' => 'Verifique os dados do cartão',
+        'N8' => 'Valor diferente da pré autorização - não tente novamente',
+        'P5' => 'Senha inválida - não tente novamente',
+        'P6' => 'Senha inválida utilize a nova senha',
+        'R0' => 'Suspensão de pagamento recorrente para serviço - não tente novamente',
+        'R1' => 'Suspensão de pagamento recorrente para serviço - não tente novamente',
+        'R2' => 'Transação não permitida para o cartão - não tente novamente',
+        'R3' => 'Suspensão de pagamento recorrente para serviço - não tente novamente',
+        'N01' => 'Recusado pela Rede: Emissor nunca aprovará',
+        'N02' => 'Recusado pela Rede: Retentativas excessivas',
+        'N03' => 'Recusado pela Rede: Atenção – verifique seus dados',
+        'N04' => 'Recusado pela Rede: Subseller não é autorizado para operar',
+        'N05' => 'Recusado pela Rede: Política. Estabelecimento não é autorizado para operar',
+        'N06' => 'Recusado pela Rede: MCC de alto risco não é autorizado para operar',
+        'N08' => 'Recusado pela Rede: Excesso de transações negadas',
+        'N09' => 'A venda não foi aprovada nesta tentativa por critérios automáticos de risco de crédito',
+        'N99' => 'Recusado pela Rede: Contate-nos',
     ];
 }

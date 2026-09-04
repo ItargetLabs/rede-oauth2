@@ -39,11 +39,18 @@ class HttpException extends Exception
         $this->returnMessage = $returnMessage;
         $this->responseBody = $responseBody;
         $this->context = $context;
-        $this->messagePt = $messagePt ?? ReturnMessageTranslator::translate(
-            $returnCode,
-            $returnMessage ?? ($message !== '' ? $message : null),
-            $context
-        );
+        if ($messagePt !== null) {
+            $this->messagePt = $messagePt;
+        } else {
+            [$brandMessage, $brandReturnCode] = ReturnMessageTranslator::extractBrandFromResponse($responseBody);
+            $this->messagePt = ReturnMessageTranslator::translate(
+                $returnCode,
+                $returnMessage ?? ($message !== '' ? $message : null),
+                $context,
+                $brandMessage,
+                $brandReturnCode
+            );
+        }
     }
 
     /**
@@ -71,7 +78,14 @@ class HttpException extends Exception
             }
         }
 
-        $messagePt = ReturnMessageTranslator::translate($errorCode, $errorMessage, $context);
+        [$brandMessage, $brandReturnCode] = ReturnMessageTranslator::extractBrandFromResponse($body);
+        $messagePt = ReturnMessageTranslator::translate(
+            $errorCode,
+            $errorMessage,
+            $context,
+            $brandMessage,
+            $brandReturnCode
+        );
 
         $message = $prefix;
         if ($errorCode !== null && $errorCode !== '') {

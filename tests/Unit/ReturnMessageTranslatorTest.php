@@ -121,6 +121,126 @@ class ReturnMessageTranslatorTest extends TestCase
         $this->assertNull(ReturnMessageTranslator::translateBrandMessage(null));
     }
 
+    public function testBrandMessageOverridesERedeMessagePt(): void
+    {
+        $this->assertSame(
+            'Não autorizada',
+            ReturnMessageTranslator::translate(
+                '124',
+                'Unauthorized. Contact Rede',
+                ReturnMessageTranslator::CONTEXT_TRANSACTION,
+                'Refused',
+                '51'
+            )
+        );
+        $this->assertSame(
+            'Não autorizado. Contate a Rede',
+            ReturnMessageTranslator::translate('124', 'Unauthorized. Contact Rede')
+        );
+        $this->assertSame(
+            'Não autorizada',
+            ReturnMessageTranslator::translate(
+                '124',
+                'Unauthorized. Contact Rede',
+                ReturnMessageTranslator::CONTEXT_TRANSACTION,
+                null,
+                '51'
+            )
+        );
+    }
+
+    public function testBrandAbecsMessages(): void
+    {
+        $this->assertSame(
+            'Contate a central do seu cartão',
+            ReturnMessageTranslator::translateBrandMessage('Please contact issuer')
+        );
+        $this->assertSame(
+            'Transação não permitida para o cartão - não tente novamente',
+            ReturnMessageTranslator::translateBrandMessage(
+                'Transaction not permitted to cardholder. Do not retry.'
+            )
+        );
+        $this->assertSame(
+            'Recusado pela Rede: Emissor nunca aprovará',
+            ReturnMessageTranslator::translateBrand(null, 'N01')
+        );
+        $this->assertSame(
+            'Não autorizada',
+            ReturnMessageTranslator::translateBrand(null, '51')
+        );
+        $this->assertSame(
+            'Por favor, contate o emissor',
+            ReturnMessageTranslator::translate('85', 'Please contact issuer')
+        );
+    }
+
+    public function testTransactionResponsePrefersBrandReturnMessage(): void
+    {
+        $response = new TransactionResponse([
+            'returnCode' => '124',
+            'returnMessage' => 'Unauthorized. Contact Rede',
+            'brand' => [
+                'name' => 'Visa',
+                'returnCode' => '51',
+                'returnMessage' => 'Refused',
+            ],
+        ]);
+
+        $this->assertSame('124', $response->getReturnCode());
+        $this->assertSame('Unauthorized. Contact Rede', $response->getReturnMessage());
+        $this->assertSame('51', $response->getBrandReturnCode());
+        $this->assertSame('Refused', $response->getBrandReturnMessage());
+        $this->assertSame('Não autorizada', $response->getMessagePt());
+
+        $safe = $response->toSafeArray();
+        $this->assertSame('Não autorizada', $safe['message_pt']);
+        $this->assertSame('51', $safe['brand']['returnCode']);
+        $this->assertSame('Refused', $safe['brand']['returnMessage']);
+        $this->assertSame('Não autorizada', $safe['brand']['message_pt']);
+    }
+
+    public function testTransactionResponseReadsBrandFromAuthorization(): void
+    {
+        $response = new TransactionResponse([
+            'authorization' => [
+                'tid' => 'TID1',
+                'returnCode' => '00',
+                'returnMessage' => 'Success.',
+                'brand' => [
+                    'name' => 'Mastercard',
+                    'returnCode' => '00',
+                    'returnMessage' => 'Success.',
+                ],
+            ],
+        ]);
+
+        $this->assertSame('Mastercard', $response->getBrandName());
+        $this->assertSame('00', $response->getBrandReturnCode());
+        $this->assertSame('Sucesso', $response->getMessagePt());
+    }
+
+    public function testHttpExceptionPrefersBrandMessage(): void
+    {
+        $exception = HttpException::fromApiResponse(
+            [
+                'returnCode' => '124',
+                'returnMessage' => 'Unauthorized. Contact Rede',
+                'brand' => [
+                    'name' => 'Visa',
+                    'returnCode' => '54',
+                    'returnMessage' => 'Format error. Verify card data',
+                ],
+            ],
+            400
+        );
+
+        $this->assertSame('124', $exception->getReturnCode());
+        $this->assertSame('Unauthorized. Contact Rede', $exception->getReturnMessage());
+        $this->assertSame('Verifique os dados do cartão', $exception->getMessagePt());
+        $this->assertSame('Verifique os dados do cartão', $exception->getResponseBody()['message_pt'] ?? null);
+    }
+
     public function testHttpExceptionFromApiResponseIncludesMessagePt(): void
     {
         $exception = HttpException::fromApiResponse(
@@ -190,7 +310,10 @@ class ReturnMessageTranslatorTest extends TestCase
             ],
         ]);
         $safeQuery = $query->toSafeArray();
-        $this->assertSame('Falha', $safeQuery['message_pt']);
+        $this->assertSame(
+            'Cartão não elegível para tokenização no momento',
+            $safeQuery['message_pt']
+        );
         $this->assertSame(
             'Cartão não elegível para tokenização no momento',
             $safeQuery['brand']['message_pt']

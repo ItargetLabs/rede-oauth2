@@ -19,6 +19,9 @@ class ERede
 {
     use ManagesAccessToken;
 
+    public const TRANSACTION_RESPONSE_HEADER = 'Transaction-Response';
+    public const TRANSACTION_RESPONSE_BRAND_OPENED = 'brand-return-opened';
+
     private Store $store;
     private HttpClientInterface $httpClient;
 
@@ -55,7 +58,7 @@ class ERede
         try {
             $url = $this->store->getEnvironment()->getApiUrl() . '/v2/transactions';
             $body = json_encode($transaction->toArray());
-            $request = new Request('POST', $url, [], $body);
+            $request = new Request('POST', $url, $this->transactionHeaders(), $body);
             $response = $this->httpClient->send($request);
             $responseData = json_decode((string) $response->getBody(), true);
 
@@ -93,7 +96,7 @@ class ERede
                 'amount' => $transaction->getAmount(),
             ]);
 
-            $request = new Request('PUT', $url, [], $body);
+            $request = new Request('PUT', $url, $this->transactionHeaders(), $body);
             $response = $this->httpClient->send($request);
 
             $responseData = json_decode((string) $response->getBody(), true);
@@ -138,7 +141,7 @@ class ERede
 
             $body = json_encode($bodyData);
 
-            $request = new Request('POST', $url, [], $body);
+            $request = new Request('POST', $url, $this->transactionHeaders(), $body);
             $response = $this->httpClient->send($request);
             $responseData = json_decode((string) $response->getBody(), true);
 
@@ -170,7 +173,7 @@ class ERede
         try {
             $url = $this->store->getEnvironment()->getApiUrl() . '/v2/transactions/' . $tid;
 
-            $request = new Request('GET', $url);
+            $request = new Request('GET', $url, $this->transactionHeaders());
             $response = $this->httpClient->send($request);
             $responseData = json_decode((string) $response->getBody(), true);
 
@@ -202,7 +205,7 @@ class ERede
         try {
             $url = $this->store->getEnvironment()->getApiUrl() . '/v2/transactions?reference=' . urlencode($reference);
 
-            $request = new Request('GET', $url);
+            $request = new Request('GET', $url, $this->transactionHeaders());
             $response = $this->httpClient->send($request);
 
             $responseData = json_decode((string) $response->getBody(), true);
@@ -239,7 +242,7 @@ class ERede
         try {
             $url = $this->store->getEnvironment()->getApiUrl() . '/v2/transactions/' . $tid . '/refunds';
 
-            $request = new Request('GET', $url);
+            $request = new Request('GET', $url, $this->transactionHeaders());
             $response = $this->httpClient->send($request);
 
             $responseData = json_decode((string) $response->getBody(), true);
@@ -258,5 +261,17 @@ class ERede
         } catch (\Exception $e) {
             throw new HttpException('Erro ao consultar cancelamentos: ' . $e->getMessage(), 0, $e);
         }
+    }
+
+    /**
+     * Header exigido pela e-Rede para devolver brand.returnCode / brand.returnMessage (ABECS).
+     *
+     * @return array<string, string>
+     */
+    private function transactionHeaders(): array
+    {
+        return [
+            self::TRANSACTION_RESPONSE_HEADER => self::TRANSACTION_RESPONSE_BRAND_OPENED,
+        ];
     }
 }
