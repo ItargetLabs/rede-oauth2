@@ -15,6 +15,10 @@ SDK de integração com a eRede utilizando autenticação OAuth 2.0 (client cred
 - Logging e auditoria segura de transações (`TransactionDetails`, `toSafeArray()`)
 - Retornos abertos da bandeira (ABECS): header `Transaction-Response: brand-return-opened` e `message_pt` com prioridade para a mensagem da bandeira
 
+**Cofre de Cartões (`StoredCardClient`)**
+- Guarda o cartão e cobra com o token (`cardToken`), sem número, CVV, criptograma nem webhook
+- Consulta da cobrança pela referência e remoção do cartão
+
 **Tokenização de Bandeira (`CardBrandTokenizationClient`)**
 - Criação de requisição de tokenização (`POST /token-service/oauth/v2/tokenization`)
 - Consulta de status do token (`GET /token-service/oauth/v2/tokenization/{id}`)
@@ -530,6 +534,50 @@ $response = $client->manageToken(
     CardBrandTokenizationClient::REASON_CUSTOMER_REQUEST
 );
 ```
+
+---
+
+## Cofre de Cartões
+
+```php
+<?php
+use RedeOAuth\StoredCard\StoredCardChargeRequest;
+use RedeOAuth\StoredCard\StoredCardChargeStatus;
+use RedeOAuth\StoredCard\StoredCardClient;
+use RedeOAuth\StoredCard\UnknownChargeResultException;
+use RedeOAuth\Tokenization\TokenizationRequest;
+
+$client = new StoredCardClient($store);
+
+// Guarda o cartão (faz a validação Zero Dollar). Armazene só o token.
+$cardToken = $client->storeCard(new TokenizationRequest(
+    cardNumber: '5448280000000007',
+    expirationMonth: '12',
+    expirationYear: '2028',
+    email: 'comprador@example.com',
+    storageCard: 2,
+    cardholderName: 'JOHN SNOW',
+    securityCode: '123'
+));
+
+try {
+    $charge = $client->chargeStoredCard(new StoredCardChargeRequest(
+        cardToken: $cardToken,
+        reference: 'pedido123', // única por cobrança, até 50 letras ou números
+        amount: 15075,          // em centavos
+        installments: 3
+    ));
+    $wasApproved = $charge->status === StoredCardChargeStatus::APPROVED;
+} catch (UnknownChargeResultException) {
+    // Não dá para saber se cobrou: consulte, nunca cobre de novo com outra referência.
+    $charge = $client->findChargeByReference('pedido123');
+}
+
+$client->removeStoredCard($cardToken);
+```
+
+A Rede só deixa apagar o cartão depois que a bandeira ativa o token, minutos após guardá-lo. Antes disso
+`removeStoredCard` lança `HttpException` com o código 52: tente de novo mais tarde.
 
 ---
 

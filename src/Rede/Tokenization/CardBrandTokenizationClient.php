@@ -32,7 +32,7 @@ class CardBrandTokenizationClient
 {
     use ManagesAccessToken;
 
-    public const STATUS_DELETED   = 'deleted';
+    public const STATUS_DELETED   = 'delete';
     public const STATUS_SUSPENDED = 'suspend';
     public const STATUS_RESUMED   = 'resume';
 
