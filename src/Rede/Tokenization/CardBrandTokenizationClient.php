@@ -32,7 +32,7 @@ class CardBrandTokenizationClient
 {
     use ManagesAccessToken;
 
-    public const STATUS_DELETED   = 'deleted';
+    public const STATUS_DELETED   = 'delete';
     public const STATUS_SUSPENDED = 'suspend';
     public const STATUS_RESUMED   = 'resume';
 
@@ -71,7 +71,7 @@ class CardBrandTokenizationClient
      *
      * @throws HttpException
      */
-    public function createTokenization(TokenizationRequest $request): TokenizationResponse
+    public function createTokenization(#[\SensitiveParameter] TokenizationRequest $request): TokenizationResponse
     {
         try {
             $url     = $this->buildUrl('/token-service/oauth/v2/tokenization');

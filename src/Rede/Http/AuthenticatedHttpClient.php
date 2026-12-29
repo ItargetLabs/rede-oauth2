@@ -59,7 +59,8 @@ class AuthenticatedHttpClient implements HttpClientInterface
     }
 
     /**
-     * Envia uma requisição HTTP autenticada
+     * Envia uma requisição HTTP autenticada. A exceção do Guzzle não é encadeada: ela leva a requisição inteira, com
+     * o número do cartão, o código de segurança e o token de acesso.
      *
      * @param RequestInterface $request
      * @return ResponseInterface
@@ -86,7 +87,7 @@ class AuthenticatedHttpClient implements HttpClientInterface
 
             return $response;
         } catch (ClientExceptionInterface $e) {
-            throw new HttpException('Erro ao enviar requisição HTTP: ' . $e->getMessage(), 0, $e);
+            throw new HttpException('Erro ao enviar requisição HTTP: ' . $e->getMessage());
         }
     }
 
@@ -105,7 +106,7 @@ class AuthenticatedHttpClient implements HttpClientInterface
                     $this->store->getToken()
                 );
             } catch (\RedeOAuth\OAuth\OAuthException $e) {
-                throw new HttpException('Erro ao obter token OAuth: ' . $e->getMessage(), 0, $e);
+                throw new HttpException('Erro ao obter token OAuth: ' . $e->getMessage(), $e->getCode(), $e);
             }
         }
     }

@@ -34,12 +34,14 @@ class TokenizationRequest
      *                                         Padrão: true.
      */
     public function __construct(
+        #[\SensitiveParameter]
         string $cardNumber,
         string $expirationMonth,
         string $expirationYear,
         string $email,
         int $storageCard = 0,
         ?string $cardholderName = null,
+        #[\SensitiveParameter]
         ?string $securityCode = null,
         bool $embeddedZeroDollar = true
     ) {
