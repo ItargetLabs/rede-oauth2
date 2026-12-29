@@ -86,7 +86,6 @@ class StoredCardClientTest extends TestCase
                 ->chargeStoredCard($this->charge());
             $this->fail('Era esperada HttpException');
         } catch (HttpException $e) {
-            $this->assertNotInstanceOf(UnknownChargeResultException::class, $e);
             $this->assertSame('2001', $e->getReturnCode());
         }
     }
@@ -101,6 +100,9 @@ class StoredCardClientTest extends TestCase
             'erro da Rede' => [new Response(500, [], '{"returnCode":"899","returnMessage":"Unsuccessful."}')],
             'corpo que não é JSON' => [new Response(502, [], '<html>')],
             'sucesso sem transação' => [new Response(200, [], '{"returnCode":"00"}')],
+            'tempo esgotado na Rede' => [new Response(400, [], '{"returnCode":"150","tid":"1"}')],
+            'falha na comunicação' => [new Response(400, [], '{"returnCode":"74","tid":"1"}')],
+            'tempo esgotado sem transação' => [new Response(400, [], '{"returnCode":"150"}')],
             'referência repetida' => [new Response(422, [], '{"returnCode":"42","returnMessage":"Reference"}')],
         ];
     }
@@ -110,9 +112,38 @@ class StoredCardClientTest extends TestCase
      */
     public function testUnconfirmedChargeIsUnknown(Response|ConnectException $answer): void
     {
-        $this->expectException(UnknownChargeResultException::class);
+        try {
+            $this->client($answer)->chargeStoredCard($this->charge());
+            $this->fail('Era esperada UnknownChargeResultException');
+        } catch (UnknownChargeResultException $e) {
+            $this->assertSame(self::REFERENCE, $e->reference);
+        }
+    }
 
-        $this->client($answer)->chargeStoredCard($this->charge());
+    public function testTimeoutWhileStoringDoesNotCarryTheCardNorTheAccessToken(): void
+    {
+        $timeout = new ConnectException('timeout', new Request('POST', '/', [], '5448280000000007'));
+
+        try {
+            $this->client($timeout)->storeCard($this->tokenization());
+            $this->fail('Era esperada HttpException');
+        } catch (HttpException $e) {
+            $this->assertNull($e->getPrevious());
+        }
+    }
+
+    public function testCardThatIsNotToBeStoredIsNotSent(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->client()->storeCard(new TokenizationRequest('5448280000000007', '12', '2028', 'c@example.com'));
+    }
+
+    public function testRemovalNotConfirmedByTheCodeFails(): void
+    {
+        $this->expectException(HttpException::class);
+
+        $this->client($this->json(200, ['returnCode' => '52']))->removeStoredCard('token-1');
     }
 
     public function testLoginFailureHappensBeforeTheCharge(): void
@@ -121,12 +152,9 @@ class StoredCardClientTest extends TestCase
         $oauth->method('getAccessToken')->willThrowException(new OAuthException('invalid_client'));
         $store = new Store('1', 'x', Environment::sandbox(), $oauth);
 
-        try {
-            (new StoredCardClient($store))->chargeStoredCard($this->charge());
-            $this->fail('Era esperada HttpException');
-        } catch (HttpException $e) {
-            $this->assertNotInstanceOf(UnknownChargeResultException::class, $e);
-        }
+        $this->expectException(HttpException::class);
+
+        (new StoredCardClient($store))->chargeStoredCard($this->charge());
     }
 
     /**

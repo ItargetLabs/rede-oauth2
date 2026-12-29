@@ -51,6 +51,20 @@ class OAuthClientTest extends TestCase
         $oauthClient->getAccessToken('client_id', 'client_secret');
     }
 
+    public function testLoginErrorCarriesTheStatusButNotTheStoreKey(): void
+    {
+        $handler = HandlerStack::create(new MockHandler([new Response(401, [], '{"error":"invalid_client"}')]));
+
+        try {
+            (new OAuthClient('https://api.test.com/oauth/token', new Client(['handler' => $handler])))
+                ->getAccessToken('client_id', 'client_secret');
+            $this->fail('Era esperada OAuthException');
+        } catch (OAuthException $e) {
+            $this->assertSame(401, $e->getCode());
+            $this->assertNull($e->getPrevious());
+        }
+    }
+
     public function testGetAccessTokenInvalidResponse(): void
     {
         $this->expectException(OAuthException::class);

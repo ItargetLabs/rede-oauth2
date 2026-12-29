@@ -6,6 +6,7 @@ namespace RedeOAuth\StoredCard;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\Request;
+use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use RedeOAuth\ERede;
 use RedeOAuth\Http\AuthenticatedHttpClient;
@@ -31,8 +32,14 @@ class StoredCardClient
 
     private const CONNECT_TIMEOUT_SECONDS = 10;
 
-    /** Referência já usada: a cobrança anterior com ela pode ter sido aprovada. */
-    private const REPEATED_CHARGE_CODES = ['42', '122'];
+    /**
+     * Códigos que não provam que a Rede deixou de cobrar: referência já usada (42 e 122) e falha ou tempo esgotado no
+     * processamento (os demais). A consulta pela referência é que diz o resultado.
+     */
+    private const INCONCLUSIVE_CODES = ['42', '64', '74', '106', '121', '122', '150', '899'];
+
+    /** Credencial já armazenada: com zero a Rede não trata o cartão como guardado. */
+    private const STORED_CREDENTIAL = 2;
 
     private const CHARGE_NOT_FOUND = '78';
 
@@ -53,9 +60,11 @@ class StoredCardClient
     ) {
         $this->httpClient = $httpClient ?? new AuthenticatedHttpClient(
             $store,
-            $store->getOAuthClient()
-                ?? new OAuthClient($store->getEnvironment()->getTokenServiceBaseUrl() . '/oauth2/token'),
-            new Client(['timeout' => self::TIMEOUT_SECONDS, 'connect_timeout' => self::CONNECT_TIMEOUT_SECONDS]),
+            $store->getOAuthClient() ?? new OAuthClient(
+                $store->getEnvironment()->getTokenServiceBaseUrl() . '/oauth2/token',
+                $this->guzzle()
+            ),
+            $this->guzzle(),
             $accessToken
         );
         $this->tokenizationClient = new CardBrandTokenizationClient($store, $this->httpClient);
@@ -64,9 +73,13 @@ class StoredCardClient
     /**
      * @return string token do cartão (tokenizationId), usado como cardToken na cobrança
      * @throws HttpException
+     * @throws InvalidArgumentException
      */
-    public function storeCard(TokenizationRequest $request): string
+    public function storeCard(#[SensitiveParameter] TokenizationRequest $request): string
     {
+        if ($request->getStorageCard() !== self::STORED_CREDENTIAL) {
+            throw new InvalidArgumentException('Para guardar o cartão, storageCard deve ser 2');
+        }
         $response = $this->tokenizationClient->createTokenization($request);
         $token = (string) $response->getTokenizationId();
         if (!$response->isSuccess() || $token === '') {
@@ -86,7 +99,7 @@ class StoredCardClient
      * @throws UnknownChargeResultException não dá para saber se cobrou
      * @throws HttpException
      */
-    public function chargeStoredCard(StoredCardChargeRequest $request): StoredCardCharge
+    public function chargeStoredCard(#[SensitiveParameter] StoredCardChargeRequest $request): StoredCardCharge
     {
         $this->ensureAuthenticated();
         try {
@@ -97,19 +110,19 @@ class StoredCardClient
                 json_encode($request->toArray(), JSON_THROW_ON_ERROR)
             ));
         } catch (HttpException $e) {
-            throw $this->unknown('A Rede não respondeu à cobrança', $e);
+            throw new UnknownChargeResultException($request->reference, $e->getMessage());
         }
         $data = $this->decode($response);
         $returnCode = (string) ($data['returnCode'] ?? '');
 
-        if ($returnCode === '' || $this->isServerError($response) || $this->isRepeated($returnCode)) {
-            throw $this->unknown('A Rede não confirmou a cobrança', null, $response, $data);
+        if ($this->isInconclusive($response, $returnCode)) {
+            throw $this->unknown($request->reference, 'a Rede não confirmou a cobrança', $data);
         }
         if (!empty($data['tid'])) {
             return StoredCardCharge::fromCreation($data);
         }
         if ($response->getStatusCode() < 400) {
-            throw $this->unknown('A Rede respondeu sem o número da transação', null, $response, $data);
+            throw $this->unknown($request->reference, 'a Rede respondeu sem o número da transação', $data);
         }
 
         throw HttpException::fromApiResponse($data, $response->getStatusCode());
@@ -128,7 +141,7 @@ class StoredCardClient
                 $this->headers()
             ));
         } catch (HttpException $e) {
-            throw $this->unknown('A Rede não respondeu à consulta', $e);
+            throw new UnknownChargeResultException($reference, $e->getMessage());
         }
         $data = $this->decode($response);
         if ($response->getStatusCode() === 404 && (string) ($data['returnCode'] ?? '') === self::CHARGE_NOT_FOUND) {
@@ -140,7 +153,7 @@ class StoredCardClient
             && !empty($authorization['tid'])
             && (string) ($authorization['reference'] ?? '') === $reference;
         if (!$isAnswer) {
-            throw $this->unknown('A Rede não respondeu à consulta', null, $response, $data);
+            throw $this->unknown($reference, 'a Rede não respondeu à consulta', $data);
         }
 
         return StoredCardCharge::fromQuery($authorization);
@@ -156,11 +169,18 @@ class StoredCardClient
     public function removeStoredCard(#[SensitiveParameter] string $cardToken): bool
     {
         try {
-            $this->tokenizationClient->manageToken(
+            $response = $this->tokenizationClient->manageToken(
                 $cardToken,
                 CardBrandTokenizationClient::STATUS_DELETED,
                 CardBrandTokenizationClient::REASON_CUSTOMER_REQUEST
             );
+            if (!$response->isSuccess()) {
+                throw new HttpException(
+                    message: 'A Rede não confirmou a remoção do cartão',
+                    returnCode: $response->getReturnCode(),
+                    returnMessage: $response->getReturnMessage()
+                );
+            }
 
             return true;
         } catch (HttpException $e) {
@@ -219,31 +239,27 @@ class StoredCardClient
         return is_array($data) ? $data : [];
     }
 
-    private function isServerError(ResponseInterface $response): bool
+    private function isInconclusive(ResponseInterface $response, string $returnCode): bool
     {
-        return $response->getStatusCode() >= 500;
-    }
-
-    private function isRepeated(string $returnCode): bool
-    {
-        return in_array($returnCode, self::REPEATED_CHARGE_CODES, true);
+        return $returnCode === ''
+            || $response->getStatusCode() >= 500
+            || in_array($returnCode, self::INCONCLUSIVE_CODES, true);
     }
 
     /**
      * @param array<string, mixed> $data
      */
-    private function unknown(
-        string $message,
-        ?HttpException $previous = null,
-        ?ResponseInterface $response = null,
-        array $data = []
-    ): UnknownChargeResultException {
+    private function unknown(string $reference, string $reason, array $data): UnknownChargeResultException
+    {
         return new UnknownChargeResultException(
-            message: $message,
-            code: $response?->getStatusCode() ?? 0,
-            previous: $previous,
-            returnCode: isset($data['returnCode']) ? (string) $data['returnCode'] : null,
-            returnMessage: is_string($data['returnMessage'] ?? null) ? $data['returnMessage'] : null
+            $reference,
+            $reason,
+            isset($data['returnCode']) ? (string) $data['returnCode'] : null
         );
+    }
+
+    private function guzzle(): Client
+    {
+        return new Client(['timeout' => self::TIMEOUT_SECONDS, 'connect_timeout' => self::CONNECT_TIMEOUT_SECONDS]);
     }
 }

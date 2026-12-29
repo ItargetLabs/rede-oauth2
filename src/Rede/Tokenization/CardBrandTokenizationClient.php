@@ -71,7 +71,7 @@ class CardBrandTokenizationClient
      *
      * @throws HttpException
      */
-    public function createTokenization(TokenizationRequest $request): TokenizationResponse
+    public function createTokenization(#[\SensitiveParameter] TokenizationRequest $request): TokenizationResponse
     {
         try {
             $url     = $this->buildUrl('/token-service/oauth/v2/tokenization');

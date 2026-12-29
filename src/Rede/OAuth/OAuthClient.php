@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RedeOAuth\OAuth;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\GuzzleException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -29,14 +30,15 @@ class OAuthClient implements OAuthClientInterface
     }
 
     /**
-     * Obtém um token de acesso usando client credentials
+     * Obtém um token de acesso usando client credentials. A exceção do Guzzle não é encadeada: ela leva a chave da
+     * loja. O código da OAuthException é o status HTTP, ou zero sem resposta.
      *
      * @param string $clientId
      * @param string $clientSecret
      * @return Token
      * @throws OAuthException
      */
-    public function getAccessToken(string $clientId, string $clientSecret): Token
+    public function getAccessToken(string $clientId, #[\SensitiveParameter] string $clientSecret): Token
     {
         try {
             $this->logger->info('Solicitando token de acesso OAuth', [
@@ -86,7 +88,10 @@ class OAuthClient implements OAuthClientInterface
             $this->logger->error('Erro ao solicitar token OAuth', [
                 'message' => $e->getMessage(),
             ]);
-            throw new OAuthException('Erro ao comunicar com servidor OAuth: ' . $e->getMessage(), 0, $e);
+            throw new OAuthException(
+                'Erro ao comunicar com servidor OAuth: ' . $e->getMessage(),
+                $e instanceof BadResponseException ? $e->getResponse()->getStatusCode() : 0
+            );
         }
     }
 
